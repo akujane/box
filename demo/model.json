@@ -1,0 +1,182 @@
+{
+  "version": 1,
+  "pr": {
+    "repo": "akujane/box",
+    "number": 1,
+    "title": "fix(box): refuse two mcp servers whose names fold to one policy namespace",
+    "base": "4a5ae56822699e68e6194e5eea42fc98d9c3aa72",
+    "head": "568424a4736fa8d21a718f0cae4f070ff9933aea",
+    "author": "akujane"
+  },
+  "summary": "A box.toml with two MCP servers whose names fold to one Cedar namespace, or a server named Box, now fails to load and names the servers, instead of loading with one server silently serving no tools.",
+  "unchanged": [
+    "policy crate API",
+    "stored records and history",
+    "CLI verbs and flags"
+  ],
+  "boundaries": [
+    {
+      "kind": "user",
+      "title": "Loading box.toml with names that fold together, or a server named Box",
+      "before": {
+        "summary": "It loads; staging later rejects the second catalog, and that server serves no tools.",
+        "outcome": "silent"
+      },
+      "after": {
+        "summary": "Load fails before any server starts.",
+        "outcome": "refused",
+        "output": "invalid MCP server \"a_b\": MCP servers \"a-b\" and \"a_b\" normalize to the same Cedar namespace \"a_b\"; a rule or history for one would govern the other, so rename one so the names differ in a letter or digit\ninvalid MCP server \"Box\": the policy engine refuses this server name: cannot use the Cedar schema for MCP server \"Box\": the normalized server namespace is reserved for the Box schema"
+      },
+      "evidence": [
+        {
+          "path": "crates/box/src/run/broker/mcp/exchange.rs",
+          "side": "base",
+          "line": 1022,
+          "symbol": "require_listed"
+        },
+        {
+          "path": "crates/box/src/record/config/mcp.rs",
+          "side": "head",
+          "line": 205,
+          "symbol": "refuse_a_shared_namespace"
+        }
+      ]
+    },
+    {
+      "kind": "interaction",
+      "title": "box calls into policy at load",
+      "before": {
+        "summary": "Namespaces are judged only when staging composes the discovered catalogs.",
+        "sequence": {
+          "actors": [
+            {
+              "id": "load",
+              "label": "box: partition"
+            },
+            {
+              "id": "staging",
+              "label": "box: stage_now"
+            },
+            {
+              "id": "policy",
+              "label": "policy crate"
+            }
+          ],
+          "steps": [
+            {
+              "from": "staging",
+              "to": "policy",
+              "label": "compose_action_schema(catalogs)"
+            },
+            {
+              "from": "policy",
+              "to": "policy",
+              "label": "validate_mcp_schema_composition"
+            }
+          ]
+        }
+      },
+      "after": {
+        "summary": "Load also asks the policy crate, once per server name; the fold rule stays in policy.",
+        "sequence": {
+          "actors": [
+            {
+              "id": "load",
+              "label": "box: partition"
+            },
+            {
+              "id": "staging",
+              "label": "box: stage_now"
+            },
+            {
+              "id": "policy",
+              "label": "policy crate"
+            }
+          ],
+          "steps": [
+            {
+              "from": "load",
+              "to": "policy",
+              "label": "generate_mcp_schema(name, no tools) for each name",
+              "change": "added"
+            },
+            {
+              "from": "load",
+              "to": "policy",
+              "label": "validate_mcp_schema_composition(all names)",
+              "change": "added"
+            },
+            {
+              "from": "staging",
+              "to": "policy",
+              "label": "compose_action_schema(catalogs)"
+            },
+            {
+              "from": "policy",
+              "to": "policy",
+              "label": "validate_mcp_schema_composition"
+            }
+          ]
+        }
+      },
+      "evidence": [
+        {
+          "path": "crates/box/src/run/broker/mcp/discovery.rs",
+          "side": "base",
+          "line": 331,
+          "symbol": "stage_now"
+        },
+        {
+          "path": "crates/box/src/record/config/mcp.rs",
+          "side": "head",
+          "line": 376,
+          "symbol": "refuse_a_shared_namespace"
+        }
+      ]
+    }
+  ],
+  "files": [
+    {
+      "path": "crates/box/src/record/config/mcp.rs",
+      "added": 160,
+      "removed": 0,
+      "group": "logic"
+    },
+    {
+      "path": "docs/user/mcp.md",
+      "added": 4,
+      "removed": 0,
+      "group": "docs"
+    },
+    {
+      "path": "docs/design/decisions.md",
+      "added": 2,
+      "removed": 2,
+      "group": "docs"
+    }
+  ],
+  "checklist": [
+    {
+      "text": "The error names the server that sorts second in BTreeMap order (a_b), even when the user just added a-b.",
+      "evidence": [
+        {
+          "path": "crates/box/src/record/config/mcp.rs",
+          "side": "head",
+          "line": 398,
+          "symbol": "NamespaceCollision"
+        }
+      ]
+    },
+    {
+      "text": "Composition errors fall to the catch-all arm and blame the first name in sort order. Check whether any can occur with zero-tool schemas.",
+      "evidence": [
+        {
+          "path": "crates/box/src/record/config/mcp.rs",
+          "side": "head",
+          "line": 404,
+          "symbol": "names[0]"
+        }
+      ]
+    }
+  ]
+}

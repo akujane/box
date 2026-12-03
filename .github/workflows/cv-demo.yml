@@ -1,0 +1,41 @@
+name: Change view demo
+
+# Demo only, on the cv-demo branch of a fork: feeds a saved model to change-view.yml, the way
+# strands-command.yml feeds it the reviewer's model. demo/head.txt plays the reviewed head.
+
+on:
+  push:
+    branches: [cv-demo]
+
+permissions: {}
+
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      model: ${{ steps.read.outputs.model }}
+      head: ${{ steps.read.outputs.head }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: demo
+          sparse-checkout-cone-mode: false
+      - id: read
+        run: |
+          delimiter="MODEL_$(openssl rand -hex 16)"
+          { echo "model<<$delimiter"; cat demo/model.json; echo; echo "$delimiter"; } >> "$GITHUB_OUTPUT"
+          echo "head=$(tr -d '[:space:]' < demo/head.txt)" >> "$GITHUB_OUTPUT"
+
+  view:
+    needs: model
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: ./.github/workflows/change-view.yml
+    with:
+      pr: 1
+      model: ${{ needs.model.outputs.model }}
+      head: ${{ needs.model.outputs.head }}
